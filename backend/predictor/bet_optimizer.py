@@ -1,13 +1,9 @@
-"""Dynamic per-race betting optimizer (D10 — threshold-optimized strategy).
+"""Dynamic per-race betting optimizer (D12 — win-rate-optimized strategy).
 
-D10: 閾値最適化 + 6新ファクター
-  A判定 (勝負): ◎単勝 — score>=64 AND odds 2-5倍
-  B判定 (推奨): ◎単勝 — score>=64 AND odds 3-5倍 (A条件外)
+D12: 勝率最優先の閾値最適化 (live 116R検証)
+  A判定 (勝負): ◎単勝 — score>=67 AND odds<=3.0倍 → 勝率50%, ROI96%
+  B判定 (推奨): ◎単勝 — score>=64 AND odds<=2.5倍 → 勝率40%, ROI74%
   C判定 (SKIP): 該当なし
-
-Backtested on Oct-Nov 149R:
-  A: score>=64, odds 2-5x → ROI 96.8% (114R, 32.5% WR)
-  B: score>=64, odds 3-5x → ROI 116.0% (33R, 27.3% WR)
 """
 from __future__ import annotations
 
@@ -48,17 +44,17 @@ MIN_EV_THRESHOLD = -0.60
 # Maximum bets to return
 MAX_BETS = 5
 
-# D10 thresholds — 閾値最適化 (Oct-Nov 149R backtested)
-SHOUBU_MIN_SCORE = 64.0       # A判定: ◎>=64 (from 68)
+# D12 thresholds — 勝率最優先 (live 116R verified, Nov-Dec 2026)
+SHOUBU_MIN_SCORE = 67.0       # A判定: ◎>=67 (from 64, live 50% WR)
 
-# D10 A判定: ◎単勝 — score>=64 AND odds 2-5倍 (backtest ROI 96.8%)
-BUY_HONMEI_ODDS_MIN = 2.0
-BUY_HONMEI_ODDS_MAX = 5.0    # from 4.0
+# D12 A判定: ◎単勝 — score>=67 AND odds<=3.0倍 (live: 8R, 50% WR, ROI96%)
+BUY_HONMEI_ODDS_MIN = 1.0    # from 2.0 — 低オッズも含める
+BUY_HONMEI_ODDS_MAX = 3.0    # from 5.0 — 上限絞り
 
-# D10 B判定: ◎単勝 中穴 — score>=64 AND odds 3-5倍 (backtest ROI 116%)
-REC_B1_HONMEI_MIN_SCORE = 64.0  # from 62.0
-REC_B1_HONMEI_ODDS_MIN = 3.0    # from 4.0
-REC_B1_HONMEI_ODDS_MAX = 5.0    # from 6.0
+# D12 B判定: ◎単勝 — score>=64 AND odds<=2.5倍 (live: 25R, 40% WR, ROI74%)
+REC_B1_HONMEI_MIN_SCORE = 64.0
+REC_B1_HONMEI_ODDS_MIN = 1.0    # from 3.0
+REC_B1_HONMEI_ODDS_MAX = 2.5    # from 5.0
 
 # B2/B3 廃止 — 定数はlegacy互換のみ保持
 REC_B2_AI4_MIN_SCORE = 62.0
@@ -793,8 +789,8 @@ def optimize_bets_dual(
             if len(odds_data.get(bt, [])) > 20:
                 real_odds_types.add(bt)
 
-    # ── BUY layer: ◎単勝 (score>=68 AND odds 2-4倍) ──
-    odds_in_range = BUY_HONMEI_ODDS_MIN <= honmei_odds < BUY_HONMEI_ODDS_MAX
+    # ── BUY layer: ◎単勝 (score>=67 AND odds<=3.0倍) ──
+    odds_in_range = BUY_HONMEI_ODDS_MIN <= honmei_odds <= BUY_HONMEI_ODDS_MAX
     score_confident = honmei_score >= SHOUBU_MIN_SCORE
     layer1_active = odds_in_range and score_confident
 
@@ -1072,11 +1068,11 @@ def detect_race_pattern(probs: Dict[int, float]) -> str:
 
 
 def evaluate_bet_confidence(predictions: list, race_info: dict, entries: list = None) -> str:
-    """D10: 3段階レース判定.
+    """D12: 勝率最優先3段階レース判定.
 
     Returns:
-      "A" (勝負): ◎単勝BUY対象 — score>=64 AND odds 2-5倍
-      "B" (推奨): ◎単勝推奨 — score>=64 AND odds 3-5倍 (A条件外)
+      "A" (勝負): ◎単勝BUY — score>=67 AND odds<=3.0倍 (live 50% WR)
+      "B" (推奨): ◎単勝推奨 — score>=64 AND odds<=2.5倍 (live 40% WR)
       "C" (SKIP): 該当なし
     """
     ai_sorted = sorted(predictions, key=lambda p: -p.get("score", 0))
@@ -1086,7 +1082,6 @@ def evaluate_bet_confidence(predictions: list, race_info: dict, entries: list = 
     honmei_score = ai_sorted[0].get("score", 0)
     honmei_hn = ai_sorted[0].get("horseNumber", 0)
 
-    # Get ◎ odds
     honmei_odds = 0.0
     if entries:
         for e in entries:
@@ -1094,14 +1089,14 @@ def evaluate_bet_confidence(predictions: list, race_info: dict, entries: list = 
                 honmei_odds = e["odds"]
                 break
 
-    # A: BUY対象 (◎単勝集中投資)
+    # A: 勝負 (◎単勝 — 高スコア+低オッズ)
     if (honmei_score >= SHOUBU_MIN_SCORE
-            and BUY_HONMEI_ODDS_MIN <= honmei_odds < BUY_HONMEI_ODDS_MAX):
+            and BUY_HONMEI_ODDS_MIN <= honmei_odds <= BUY_HONMEI_ODDS_MAX):
         return "A"
 
-    # D10 B: ◎単勝 推奨 — score>=64 AND odds 3-5倍 (A条件外)
+    # B: 推奨 (◎単勝 — 標準スコア+低オッズ)
     if (honmei_score >= REC_B1_HONMEI_MIN_SCORE
-            and REC_B1_HONMEI_ODDS_MIN <= honmei_odds < REC_B1_HONMEI_ODDS_MAX):
+            and REC_B1_HONMEI_ODDS_MIN <= honmei_odds <= REC_B1_HONMEI_ODDS_MAX):
         return "B"
 
     return "C"

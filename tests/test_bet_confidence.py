@@ -1,8 +1,8 @@
-"""TDD tests for evaluate_bet_confidence() — D10 threshold-optimized strategy.
+"""TDD tests for evaluate_bet_confidence() — D12 win-rate-optimized strategy.
 
-D10 three-level confidence:
-  "A" (勝負): ◎score >= 64 AND ◎odds 2-5倍 → BUY ◎単勝
-  "B" (推奨): ◎score >= 64 AND ◎odds 3-5倍 (A条件外) → 推奨
+D12 three-level confidence (live 116R verified):
+  "A" (勝負): ◎score >= 67 AND ◎odds <= 3.0倍 → BUY ◎単勝 (50% WR)
+  "B" (推奨): ◎score >= 64 AND ◎odds <= 2.5倍 → 推奨 (40% WR)
   "C" (SKIP): 条件不一致 → 見送り
 """
 from __future__ import annotations
@@ -33,100 +33,93 @@ def _make_race_info(head_count: int) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# 1. A Rank (勝負) — ◎score >= 64 AND odds 2-5倍
+# 1. A Rank (勝負) — ◎score >= 67 AND odds <= 3.0倍
 # ---------------------------------------------------------------------------
 
 class TestARank:
-    """A = 勝負: ◎score >= 64 AND ◎odds in [2.0, 5.0)."""
+    """A = 勝負: ◎score >= 67 AND ◎odds in (0, 3.0]."""
 
     def test_high_score_and_good_odds_returns_a(self):
         predictions = _make_predictions([90, 60, 40])
-        entries = _make_entries({1: 3.0, 2: 8.0, 3: 15.0})
+        entries = _make_entries({1: 2.5, 2: 8.0, 3: 15.0})
         result = evaluate_bet_confidence(predictions, _make_race_info(16), entries)
         assert result == "A"
 
     def test_score_at_threshold_and_odds_in_range(self):
-        """◎score=64.0, odds=2.5 → 'A'."""
-        predictions = _make_predictions([64.0, 50, 40])
+        """◎score=67.0, odds=2.5 → 'A'."""
+        predictions = _make_predictions([67.0, 50, 40])
         entries = _make_entries({1: 2.5, 2: 8.0, 3: 15.0})
         result = evaluate_bet_confidence(predictions, _make_race_info(12), entries)
         assert result == "A"
 
-    def test_odds_exactly_2(self):
-        """◎odds=2.0 (lower bound) → 'A'."""
-        predictions = _make_predictions([75, 50, 30])
-        entries = _make_entries({1: 2.0, 2: 8.0, 3: 15.0})
-        result = evaluate_bet_confidence(predictions, _make_race_info(16), entries)
-        assert result == "A"
-
-    def test_odds_just_below_5(self):
-        """◎odds=4.9 → 'A'."""
+    def test_odds_exactly_3(self):
+        """◎odds=3.0 (upper bound, inclusive) → 'A'."""
         predictions = _make_predictions([70, 50, 30])
-        entries = _make_entries({1: 4.9, 2: 8.0, 3: 15.0})
-        result = evaluate_bet_confidence(predictions, _make_race_info(16), entries)
-        assert result == "A"
-
-    def test_odds_4_5_still_a(self):
-        """◎odds=4.5, score=65 → 'A' (D10 expanded range)."""
-        predictions = _make_predictions([65, 50, 30])
-        entries = _make_entries({1: 4.5, 2: 8.0, 3: 15.0})
-        result = evaluate_bet_confidence(predictions, _make_race_info(16), entries)
-        assert result == "A"
-
-    def test_score_64_odds_3_returns_a(self):
-        """◎score=64, odds=3.0 → 'A' (D10 lowered threshold)."""
-        predictions = _make_predictions([64, 50, 40])
         entries = _make_entries({1: 3.0, 2: 8.0, 3: 15.0})
         result = evaluate_bet_confidence(predictions, _make_race_info(16), entries)
         assert result == "A"
 
-
-# ---------------------------------------------------------------------------
-# 2. B Rank (推奨) — ◎score >= 64 AND odds 3-5倍 (A条件外)
-# ---------------------------------------------------------------------------
-
-class TestBRank:
-    """B = 推奨: ◎score >= 64 AND odds 3-5倍, NOT already A."""
-
-    def test_b_at_odds_3_5_score_64(self):
-        """◎score=64, odds=3.5 → A (within A range 2-5)."""
-        predictions = _make_predictions([64, 50, 40])
-        entries = _make_entries({1: 3.5, 2: 10.0, 3: 15.0})
-        result = evaluate_bet_confidence(predictions, _make_race_info(16), entries)
-        assert result == "A"  # B range (3-5) overlaps with A range (2-5)
-
-    def test_b_requires_a_check_first(self):
-        """A判定条件を満たす場合はBにならない."""
-        predictions = _make_predictions([75, 62, 40])
-        entries = _make_entries({1: 3.0, 2: 10.0, 3: 15.0})
+    def test_low_odds_still_a(self):
+        """◎odds=1.2 (低オッズも対象) → 'A'."""
+        predictions = _make_predictions([71, 50, 30])
+        entries = _make_entries({1: 1.2, 2: 8.0, 3: 15.0})
         result = evaluate_bet_confidence(predictions, _make_race_info(16), entries)
         assert result == "A"
 
-    def test_low_score_not_b(self):
-        """◎score=63 (64未満) → 'C'."""
-        predictions = _make_predictions([63, 50, 40])
-        entries = _make_entries({1: 4.0, 2: 10.0, 3: 15.0})
+    def test_odds_above_3_not_a(self):
+        """◎score=70, odds=3.5 → NOT 'A' (exceeds 3.0 ceiling)."""
+        predictions = _make_predictions([70, 50, 30])
+        entries = _make_entries({1: 3.5, 2: 8.0, 3: 15.0})
         result = evaluate_bet_confidence(predictions, _make_race_info(16), entries)
-        assert result == "C"
+        assert result != "A"
 
-    def test_odds_below_3_not_b(self):
-        """◎score=63, odds=2.5 → 'C' (score < 64)."""
-        predictions = _make_predictions([63, 50, 40])
-        entries = _make_entries({1: 2.5, 2: 5.0, 3: 15.0})
+    def test_score_below_67_not_a(self):
+        """◎score=66.9, odds=2.5 → NOT 'A'."""
+        predictions = _make_predictions([66.9, 50, 30])
+        entries = _make_entries({1: 2.5, 2: 8.0, 3: 15.0})
         result = evaluate_bet_confidence(predictions, _make_race_info(16), entries)
-        assert result == "C"
+        assert result != "A"
 
-    def test_odds_5_plus_not_b(self):
-        """◎score=64, odds=5.5 → 'C' (odds outside both A and B)."""
+
+# ---------------------------------------------------------------------------
+# 2. B Rank (推奨) — ◎score >= 64 AND odds <= 2.5倍
+# ---------------------------------------------------------------------------
+
+class TestBRank:
+    """B = 推奨: ◎score >= 64 AND ◎odds in (0, 2.5]."""
+
+    def test_score_64_odds_2_returns_b(self):
+        """◎score=64, odds=2.0 → 'B' (below A score threshold)."""
         predictions = _make_predictions([64, 50, 40])
-        entries = _make_entries({1: 5.5, 2: 10.0, 3: 15.0})
+        entries = _make_entries({1: 2.0, 2: 10.0, 3: 15.0})
+        result = evaluate_bet_confidence(predictions, _make_race_info(16), entries)
+        assert result == "B"
+
+    def test_score_66_odds_2_5_returns_b(self):
+        """◎score=66, odds=2.5 → 'B' (score<67, within B odds)."""
+        predictions = _make_predictions([66, 50, 40])
+        entries = _make_entries({1: 2.5, 2: 10.0, 3: 15.0})
+        result = evaluate_bet_confidence(predictions, _make_race_info(16), entries)
+        assert result == "B"
+
+    def test_a_takes_priority_over_b(self):
+        """◎score=67, odds=2.5 → 'A' (A checked first)."""
+        predictions = _make_predictions([67, 50, 40])
+        entries = _make_entries({1: 2.5, 2: 10.0, 3: 15.0})
+        result = evaluate_bet_confidence(predictions, _make_race_info(16), entries)
+        assert result == "A"
+
+    def test_odds_above_2_5_not_b(self):
+        """◎score=65, odds=3.0 → 'C' (exceeds B ceiling 2.5)."""
+        predictions = _make_predictions([65, 50, 30])
+        entries = _make_entries({1: 3.0, 2: 8.0, 3: 15.0})
         result = evaluate_bet_confidence(predictions, _make_race_info(16), entries)
         assert result == "C"
 
-    def test_odds_1_5_score_64_not_a_or_b(self):
-        """◎score=64, odds=1.5 → 'C' (below A odds min)."""
-        predictions = _make_predictions([64, 50, 40])
-        entries = _make_entries({1: 1.5, 2: 10.0, 3: 15.0})
+    def test_score_below_64_not_b(self):
+        """◎score=63.9 → 'C'."""
+        predictions = _make_predictions([63.9, 50, 30])
+        entries = _make_entries({1: 2.0, 2: 8.0, 3: 15.0})
         result = evaluate_bet_confidence(predictions, _make_race_info(16), entries)
         assert result == "C"
 
@@ -136,73 +129,53 @@ class TestBRank:
 # ---------------------------------------------------------------------------
 
 class TestCRank:
-    """C = SKIP."""
+    """C = SKIP: Neither A nor B conditions met."""
 
-    def test_low_score(self):
-        predictions = _make_predictions([60, 55, 40])
-        entries = _make_entries({1: 3.0, 2: 5.0, 3: 10.0})
-        result = evaluate_bet_confidence(predictions, _make_race_info(14), entries)
+    def test_high_odds_returns_c(self):
+        """◎score=70, odds=5.0 → 'C' (too high for both A and B)."""
+        predictions = _make_predictions([70, 50, 30])
+        entries = _make_entries({1: 5.0, 2: 8.0, 3: 15.0})
+        result = evaluate_bet_confidence(predictions, _make_race_info(16), entries)
         assert result == "C"
 
-    def test_score_just_below_threshold(self):
-        """◎score=63.9 → 'C'."""
-        predictions = _make_predictions([63.9, 50, 30])
-        entries = _make_entries({1: 3.0, 2: 8.0, 3: 15.0})
-        result = evaluate_bet_confidence(predictions, _make_race_info(12), entries)
+    def test_low_score_returns_c(self):
+        """◎score=55 → 'C' (below both thresholds)."""
+        predictions = _make_predictions([55, 50, 30])
+        entries = _make_entries({1: 2.0, 2: 8.0, 3: 15.0})
+        result = evaluate_bet_confidence(predictions, _make_race_info(16), entries)
         assert result == "C"
 
-    def test_low_score_good_odds_still_c(self):
-        """◎score=60, odds=3.0 → 'C'."""
-        predictions = _make_predictions([60, 40, 20])
-        entries = _make_entries({1: 3.0, 2: 8.0, 3: 15.0})
-        result = evaluate_bet_confidence(predictions, _make_race_info(8), entries)
+    def test_no_entries_returns_c(self):
+        """No entries → 'C'."""
+        predictions = _make_predictions([75, 50, 30])
+        result = evaluate_bet_confidence(predictions, _make_race_info(16), None)
         assert result == "C"
 
-    def test_high_odds_low_score(self):
-        """◎score=63, odds=6.0 → 'C'."""
-        predictions = _make_predictions([63, 40, 20])
-        entries = _make_entries({1: 6.0, 2: 8.0, 3: 15.0})
+    def test_no_predictions_returns_c(self):
+        result = evaluate_bet_confidence([], _make_race_info(16), [])
+        assert result == "C"
+
+    def test_mid_odds_mid_score_returns_c(self):
+        """◎score=65, odds=4.0 → 'C' (odds too high for B, score too low for A)."""
+        predictions = _make_predictions([65, 50, 30])
+        entries = _make_entries({1: 4.0, 2: 8.0, 3: 15.0})
         result = evaluate_bet_confidence(predictions, _make_race_info(16), entries)
         assert result == "C"
 
 
 # ---------------------------------------------------------------------------
-# 4. Edge Cases
+# 4. Constants check
 # ---------------------------------------------------------------------------
 
-class TestEdgeCases:
-    """Edge cases must not crash and must return valid grade."""
+class TestConstants:
 
-    def test_empty_predictions_returns_c(self):
-        result = evaluate_bet_confidence([], {"headCount": 16}, [])
-        assert result == "C"
+    def test_shoubu_min_score_constant_is_67(self):
+        assert SHOUBU_MIN_SCORE == 67.0
 
-    def test_all_scores_zero_returns_c(self):
-        predictions = [{"horseNumber": i + 1, "score": 0} for i in range(8)]
-        result = evaluate_bet_confidence(predictions, _make_race_info(16))
-        assert result == "C"
+    def test_buy_honmei_odds_max_is_3(self):
+        from backend.predictor.bet_optimizer import BUY_HONMEI_ODDS_MAX
+        assert BUY_HONMEI_ODDS_MAX == 3.0
 
-    def test_none_entries_returns_valid_grade(self):
-        predictions = _make_predictions([80, 50, 30])
-        result = evaluate_bet_confidence(predictions, _make_race_info(12), None)
-        assert result in ("A", "B", "C")
-
-    def test_missing_head_count_returns_valid_grade(self):
-        predictions = _make_predictions([80, 50, 30])
-        result = evaluate_bet_confidence(predictions, {}, None)
-        assert result in ("A", "B", "C")
-
-    def test_result_is_always_a_b_or_c(self):
-        test_cases = [
-            (_make_predictions([90, 60, 40]), _make_race_info(8), _make_entries({1: 3.0})),
-            (_make_predictions([50, 49, 48]), _make_race_info(18), None),
-            (_make_predictions([70, 50, 30]), _make_race_info(12), _make_entries({1: 1.2})),
-            (_make_predictions([64, 60, 40]), _make_race_info(16), _make_entries({1: 10.0})),
-            ([], _make_race_info(16), None),
-        ]
-        for predictions, race_info, entries in test_cases:
-            result = evaluate_bet_confidence(predictions, race_info, entries)
-            assert result in ("A", "B", "C")
-
-    def test_shoubu_min_score_constant_is_64(self):
-        assert SHOUBU_MIN_SCORE == 64.0
+    def test_b_rank_odds_max_is_2_5(self):
+        from backend.predictor.bet_optimizer import REC_B1_HONMEI_ODDS_MAX
+        assert REC_B1_HONMEI_ODDS_MAX == 2.5

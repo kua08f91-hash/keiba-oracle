@@ -1291,25 +1291,25 @@ class TestBetConfidenceOddsTransitions:
         )
         assert body_c["betConfidence"] == "C"
 
-    def test_bet_confidence_is_A_when_honmei_meets_d10_conditions(self):
-        """betConfidence='A' when ◎ score>=64 and odds in [2.0, 5.0).
+    def test_bet_confidence_is_A_when_honmei_meets_d12_conditions(self):
+        """betConfidence='A' when ◎ score>=67 and odds<=3.0.
 
-        D10: score=65>=64, odds=3.0 in [2.0, 5.0) → A.
+        D12: score=70>=67, odds=2.5 in [1.0, 3.0] → A.
         """
         from backend._tz import now_jst
         fetch_data = _make_fetch_race_card_data(entry_count=3)
         fetch_data["race_info"]["date"] = now_jst().strftime("%Y%m%d")
 
         predictions = [
-            {"horseNumber": 1, "score": 65},  # honmei: score >= 64 → A with right odds
+            {"horseNumber": 1, "score": 70},  # honmei: score >= 67 → A with right odds
             {"horseNumber": 2, "score": 62},
             {"horseNumber": 3, "score": 40},
         ]
-        mock_resp = self._make_live_odds_mock(horse1_odds=3.0)
+        mock_resp = self._make_live_odds_mock(horse1_odds=2.5)
 
         body = self._run_optimized_bets(fetch_data, predictions, mock_resp)
         assert body["betConfidence"] == "A", (
-            f"Expected A confidence for honmei score=65 odds=3.0; "
+            f"Expected A confidence for honmei score=70 odds=2.5; "
             f"got {body['betConfidence']}"
         )
 
